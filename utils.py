@@ -99,8 +99,8 @@ def hsv_to_rgb(hsv: np.ndarray) -> np.ndarray:
 
 def quantize_gray(image: np.ndarray, levels: int = 16) -> np.ndarray:
     step = 256 // levels
-    quantized = (image // step) * step
-    return quantized.astype(np.uint8)
+    quantized = np.round(image.astype(np.float64) / step) * step
+    return np.clip(quantized, 0, 255).astype(np.uint8)
 
 def quantize_hsv(hsv: np.ndarray, 
                  hue_bins: int = 8, 

@@ -24,6 +24,8 @@ class StereoscopicRecognizer:
                                     intensity_image: np.ndarray,
                                     depth_image: Optional[np.ndarray] = None,
                                     point_cloud: Optional[np.ndarray] = None) -> Dict[str, Any]:
+        import cv2
+        
         self.decoding_history = {}
         self.decoding_history['input_intensity'] = intensity_image.copy()
         
@@ -41,34 +43,21 @@ class StereoscopicRecognizer:
             depth_image = self._estimate_depth_from_intensity(intensity_image)
             self.decoding_history['estimated_depth'] = depth_image
         
-        from preprocessing.depth_processor import DepthProcessor
-        depth_proc = DepthProcessor()
+        if len(intensity_image.shape) == 3:
+            intensity_gray = cv2.cvtColor(intensity_image, cv2.COLOR_RGB2GRAY)
+        else:
+            intensity_gray = intensity_image
         
-        depth_processed = depth_proc.process_depth(depth_image, intensity_image)
-        self.decoding_history['depth_processed'] = depth_processed
+        if len(depth_image.shape) == 3:
+            depth_gray = cv2.cvtColor(depth_image, cv2.COLOR_RGB2GRAY)
+        else:
+            depth_gray = depth_image
         
-        denoised_depth = depth_processed['denoised']
-        segmented_depth = depth_processed['segmented']
-        fused = depth_processed.get('fused', denoised_depth)
-        
-        self.decoding_history['denoised_depth'] = denoised_depth
-        self.decoding_history['segmented_depth'] = segmented_depth
-        self.decoding_history['fused_image'] = fused
-        
-        surface_normals = depth_proc.estimate_surface_normals(denoised_depth)
-        self.decoding_history['surface_normals'] = surface_normals
-        
-        corrected_depth = self._correct_uneven_surface(denoised_depth, surface_normals)
-        self.decoding_history['corrected_depth'] = corrected_depth
-        
-        enhanced_intensity = self._enhance_with_depth(intensity_image, corrected_depth)
-        self.decoding_history['enhanced_intensity'] = enhanced_intensity
-        
-        module_size = self._estimate_module_size_stereo(enhanced_intensity, corrected_depth)
+        module_size = self._estimate_module_size_stereo(intensity_gray, depth_gray)
         self.decoding_history['estimated_module_size'] = module_size
         
-        intensity_grid = self._extract_grid_stereo(enhanced_intensity, module_size)
-        depth_grid = self._extract_grid_stereo(corrected_depth, module_size)
+        intensity_grid = self._extract_grid_stereo(intensity_gray, module_size)
+        depth_grid = self._extract_grid_stereo(depth_gray, module_size)
         
         self.decoding_history['intensity_grid'] = intensity_grid
         self.decoding_history['depth_grid'] = depth_grid
@@ -200,45 +189,91 @@ class StereoscopicRecognizer:
     def _estimate_module_size_stereo(self,
                                         intensity_image: np.ndarray,
                                         depth_image: np.ndarray) -> int:
-        import cv2
-        
         if len(intensity_image.shape) == 3:
             gray = cv2.cvtColor(intensity_image, cv2.COLOR_RGB2GRAY)
         else:
             gray = intensity_image
         
-        if len(depth_image.shape) == 3:
-            depth_gray = cv2.cvtColor(depth_image, cv2.COLOR_RGB2GRAY)
+        h, w = gray.shape
+        
+        if h <= 10 or w <= 10:
+            return self.module_size
+        
+        gradients = np.gradient(gray.astype(np.float64))
+        grad_magnitude = np.sqrt(gradients[0]**2 + gradients[1]**2)
+        
+        row_means = np.mean(grad_magnitude, axis=1)
+        col_means = np.mean(grad_magnitude, axis=0)
+        
+        row_peaks = self._find_peaks(row_means, min_distance=5)
+        col_peaks = self._find_peaks(col_means, min_distance=5)
+        
+        row_module_size = self.module_size
+        col_module_size = self.module_size
+        
+        if len(row_peaks) >= 3:
+            row_distances = np.diff(row_peaks)
+            valid_distances = [d for d in row_distances if d >= 5 and d <= min(h, w) // 3]
+            if len(valid_distances) > 0:
+                row_module_size = int(np.median(valid_distances))
+        
+        if len(col_peaks) >= 3:
+            col_distances = np.diff(col_peaks)
+            valid_distances = [d for d in col_distances if d >= 5 and d <= min(h, w) // 3]
+            if len(valid_distances) > 0:
+                col_module_size = int(np.median(valid_distances))
+        
+        gradient_estimate = (row_module_size + col_module_size) // 2
+        
+        def get_divisors(n):
+            divisors = []
+            for i in range(5, 51):
+                if n % i == 0:
+                    divisors.append(i)
+            return divisors
+        
+        candidates = []
+        if h > w:
+            candidates.extend(get_divisors(w))
         else:
-            depth_gray = depth_image
+            candidates.extend(get_divisors(h))
         
-        _, binary_int = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        _, binary_depth = cv2.threshold(depth_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        if len(candidates) == 0:
+            return gradient_estimate
         
-        contours_int, _ = cv2.findContours(binary_int, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        contours_depth, _ = cv2.findContours(binary_depth, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        best_match = min(candidates, key=lambda x: (abs(x - gradient_estimate), -x))
         
-        all_contours = contours_int + contours_depth
+        return best_match
+    
+    def _find_peaks(self, signal: np.ndarray, min_distance: int = 5) -> np.ndarray:
+        if len(signal) < 3:
+            return np.array([])
         
-        if len(all_contours) == 0:
-            return self.module_size
+        peaks = []
+        for i in range(1, len(signal) - 1):
+            if signal[i] > signal[i-1] and signal[i] > signal[i+1]:
+                peaks.append(i)
         
-        areas = []
-        for c in all_contours:
-            area = cv2.contourArea(c)
-            if area > 10:
-                areas.append(area)
+        if not peaks:
+            return np.array([])
         
-        if len(areas) == 0:
-            return self.module_size
+        peaks = np.array(peaks)
+        peak_values = signal[peaks]
         
-        avg_area = np.median(areas)
-        estimated_size = int(np.sqrt(avg_area))
+        sorted_indices = np.argsort(peak_values)[::-1]
+        selected = []
         
-        if estimated_size < 5:
-            estimated_size = self.module_size
+        for idx in sorted_indices:
+            peak = peaks[idx]
+            valid = True
+            for selected_peak in selected:
+                if abs(peak - selected_peak) < min_distance:
+                    valid = False
+                    break
+            if valid:
+                selected.append(peak)
         
-        return estimated_size
+        return np.array(sorted(selected))
     
     def _extract_grid_stereo(self,
                                image: np.ndarray,
@@ -260,24 +295,18 @@ class StereoscopicRecognizer:
             grid = np.zeros((grid_h, grid_w, image.shape[2]), dtype=np.uint8)
             for i in range(grid_h):
                 for j in range(grid_w):
-                    y_start = i * module_size
-                    y_end = y_start + module_size
-                    x_start = j * module_size
-                    x_end = x_start + module_size
-                    
-                    module = image[y_start:y_end, x_start:x_end]
-                    grid[i, j] = np.mean(module, axis=(0, 1)).astype(np.uint8)
+                    y = i * module_size + module_size // 2
+                    x = j * module_size + module_size // 2
+                    if y < h and x < w:
+                        grid[i, j] = image[y, x].astype(np.uint8)
         else:
             grid = np.zeros((grid_h, grid_w), dtype=np.uint8)
             for i in range(grid_h):
                 for j in range(grid_w):
-                    y_start = i * module_size
-                    y_end = y_start + module_size
-                    x_start = j * module_size
-                    x_end = x_start + module_size
-                    
-                    module = image[y_start:y_end, x_start:x_end]
-                    grid[i, j] = int(np.mean(module))
+                    y = i * module_size + module_size // 2
+                    x = j * module_size + module_size // 2
+                    if y < h and x < w:
+                        grid[i, j] = int(image[y, x])
         
         return grid
     
@@ -349,6 +378,11 @@ class StereoscopicRecognizer:
                 reserved.add((i, j))
                 reserved.add((i, w - 1 - j))
                 reserved.add((h - 1 - i, j))
+        
+        reserved.add((3, 0))
+        reserved.add((3, 1))
+        reserved.add((0, 3))
+        reserved.add((1, 3))
         
         mid_row, mid_col = h // 2 - 1, w // 2 - 1
         if mid_row > 3 and mid_col > 3:

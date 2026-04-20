@@ -32,7 +32,10 @@ class Stereoscopic3DBarcode:
         
         if grid_size is None:
             total_modules_needed = (len(binary_data) + bits_per_module - 1) // bits_per_module
-            side_length = int(np.ceil(np.sqrt(total_modules_needed + 8)))
+            reserved_count = 31
+            side_length = int(np.ceil(np.sqrt(total_modules_needed + reserved_count)))
+            while side_length * side_length - reserved_count < total_modules_needed:
+                side_length += 1
             grid_size = (side_length, side_length)
         
         rows, cols = grid_size
@@ -135,7 +138,7 @@ class Stereoscopic3DBarcode:
         return intensity, depth
     
     def _encode_3d_format_info(self, depth_levels: int) -> Tuple[np.ndarray, np.ndarray]:
-        level_idx = int(np.log2(depth_levels))
+        level_idx = int(np.log2(depth_levels)) - 1
         format_value = min(level_idx * 32, 255)
         
         intensity = np.array([format_value, 255, format_value, 255], dtype=np.uint8)
@@ -191,14 +194,19 @@ class Stereoscopic3DBarcode:
                 reserved.add((i, cols - 1 - j))
                 reserved.add((rows - 1 - i, j))
         
+        reserved.add((3, 0))
+        reserved.add((3, 1))
+        reserved.add((0, 3))
+        reserved.add((1, 3))
+        
         mid_row, mid_col = rows // 2 - 1, cols // 2 - 1
         if mid_row > 3 and mid_col > 3:
             for i in range(3):
                 for j in range(3):
                     reserved.add((mid_row + i, mid_col + j))
         
-        for i in range(3, rows):
-            for j in range(3, cols - 3):
+        for i in range(rows):
+            for j in range(cols):
                 if (i, j) not in reserved:
                     positions.append((i, j))
         
