@@ -21,7 +21,6 @@ from generator.stereoscopic_barcode import Stereoscopic3DBarcode
 from recognition.planar_recognizer import PlanarRecognizer
 from recognition.stereoscopic_recognizer import StereoscopicRecognizer
 from image_correction import ImageCorrector, BarcodeLocator
-from error_correction import ErrorCorrection, binary_to_bytes, bytes_to_binary
 
 
 def validate_directory(path: str, param_name: str = "directory") -> None:
@@ -56,7 +55,8 @@ class BatchRecognizer:
         self.planar_recognizer = PlanarRecognizer(
             module_size=module_size,
             quiet_zone=quiet_zone,
-            gray_levels=gray_levels
+            gray_levels=gray_levels,
+            error_correction=error_correction
         )
         self.stereo_recognizer = StereoscopicRecognizer()
         
@@ -64,8 +64,7 @@ class BatchRecognizer:
         self.barcode_locator = BarcodeLocator()
         
         self.error_correction_enabled = error_correction
-        if error_correction:
-            self.error_corrector = ErrorCorrection(ec_level)
+        self.error_correction_ec_level = ec_level
         
         self.auto_correct = auto_correct
         self.results: List[Dict[str, Any]] = []
@@ -193,18 +192,7 @@ class BatchRecognizer:
             
             if result and result.get('decoded_data'):
                 decoded_data = result['decoded_data'].rstrip('\x00')
-                
-                corrections = 0
-                if self.error_correction_enabled and decoded_data:
-                    try:
-                        binary_data = result.get('binary_data', '')
-                        if binary_data:
-                            byte_data = binary_to_bytes(binary_data)
-                            decoded, corrections = self.error_corrector.decode(byte_data)
-                            if corrections > 0:
-                                print(f"[纠错] 自动修复了 {corrections} 个错误")
-                    except:
-                        pass
+                corrections_applied = result.get('corrections_applied', 0)
                 
                 return {
                     'success': True,
@@ -212,7 +200,7 @@ class BatchRecognizer:
                     'binary_data': result.get('binary_data'),
                     'module_size': result.get('module_size'),
                     'confidence': result.get('confidence', 1.0),
-                    'corrections_applied': corrections,
+                    'corrections_applied': corrections_applied,
                     'gray_levels': result.get('gray_levels'),
                     'hue_bins': result.get('hue_bins'),
                     'sat_bins': result.get('sat_bins'),
@@ -236,18 +224,7 @@ class BatchRecognizer:
             
             if result and result.get('decoded_data'):
                 decoded_data = result['decoded_data'].rstrip('\x00')
-                
-                corrections = 0
-                if self.error_correction_enabled and decoded_data:
-                    try:
-                        binary_data = result.get('binary_data', '')
-                        if binary_data:
-                            byte_data = binary_to_bytes(binary_data)
-                            decoded, corrections = self.error_corrector.decode(byte_data)
-                            if corrections > 0:
-                                print(f"[纠错] 自动修复了 {corrections} 个错误")
-                    except:
-                        pass
+                corrections_applied = result.get('corrections_applied', 0)
                 
                 return {
                     'success': True,
@@ -255,7 +232,7 @@ class BatchRecognizer:
                     'binary_data': result.get('binary_data'),
                     'module_size': result.get('module_size'),
                     'confidence': result.get('confidence', 0.5),
-                    'corrections_applied': corrections,
+                    'corrections_applied': corrections_applied,
                     'depth_levels': result.get('depth_levels')
                 }
         except Exception:
@@ -376,13 +353,14 @@ class BatchGenerator:
         self.planar_generator = Planar3DBarcode(
             module_size=module_size,
             quiet_zone=quiet_zone,
-            gray_levels=gray_levels
+            gray_levels=gray_levels,
+            error_correction=error_correction,
+            ec_level=ec_level
         )
         self.stereo_generator = Stereoscopic3DBarcode()
         
         self.error_correction_enabled = error_correction
-        if error_correction:
-            self.error_corrector = ErrorCorrection(ec_level)
+        self.error_correction_ec_level = ec_level
         
         self.generated: List[Dict[str, Any]] = []
     
@@ -440,14 +418,6 @@ class BatchGenerator:
         }
         
         try:
-            if self.error_correction_enabled:
-                try:
-                    byte_data = data.encode('utf-8')
-                    encoded = self.error_corrector.encode(byte_data)
-                    data = encoded.decode('latin-1')
-                except:
-                    pass
-            
             if barcode_type == 'gray':
                 image = self.planar_generator.encode_gray_3d(data)
                 result['image'] = image

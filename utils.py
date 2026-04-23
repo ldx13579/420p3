@@ -2,15 +2,19 @@ import numpy as np
 from typing import Tuple, List, Optional
 
 def text_to_binary(text: str) -> str:
-    return ''.join(format(ord(char), '08b') for char in text)
+    byte_data = text.encode('utf-8')
+    return ''.join(format(byte, '08b') for byte in byte_data)
 
 def binary_to_text(binary: str) -> str:
-    chars = []
+    byte_list = []
     for i in range(0, len(binary), 8):
-        byte = binary[i:i+8]
-        if len(byte) == 8:
-            chars.append(chr(int(byte, 2)))
-    return ''.join(chars)
+        byte_str = binary[i:i+8]
+        if len(byte_str) == 8:
+            byte_list.append(int(byte_str, 2))
+    try:
+        return bytes(byte_list).decode('utf-8')
+    except UnicodeDecodeError:
+        return bytes(byte_list).decode('utf-8', errors='ignore')
 
 def calculate_checksum(data: np.ndarray) -> int:
     return int(np.sum(data) % 256)

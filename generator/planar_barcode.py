@@ -10,15 +10,35 @@ from utils import (
     quantize_gray, quantize_hsv, rgb_to_hsv
 )
 
+try:
+    from error_correction import ErrorCorrection, binary_to_bytes, bytes_to_binary
+    EC_AVAILABLE = True
+except ImportError:
+    EC_AVAILABLE = False
+
 
 class Planar3DBarcode:
+    EC_LEVELS = {
+        'L': 7,
+        'M': 10,
+        'Q': 13,
+        'H': 17
+    }
+    
     def __init__(self, 
                  module_size: int = Config.MODULE_SIZE,
                  quiet_zone: int = Config.QUIET_ZONE,
-                 gray_levels: int = Config.GRAY_LEVELS):
+                 gray_levels: int = Config.GRAY_LEVELS,
+                 error_correction: bool = True,
+                 ec_level: str = 'M'):
         self.module_size = module_size
         self.quiet_zone = quiet_zone
         self.gray_levels = gray_levels
+        self.error_correction_enabled = error_correction and EC_AVAILABLE
+        self.ec_level = ec_level
+        
+        if self.error_correction_enabled:
+            self.error_corrector = ErrorCorrection(ec_level=ec_level)
         
     def _calculate_min_grid_size(self, data_modules_needed: int) -> int:
         n = 7
@@ -37,6 +57,16 @@ class Planar3DBarcode:
                         data: str,
                         grid_size: Optional[Tuple[int, int]] = None) -> np.ndarray:
         binary_data = text_to_binary(data)
+        
+        if self.error_correction_enabled:
+            data_bytes = binary_to_bytes(binary_data)
+            data_length = len(data_bytes)
+            
+            length_bytes = data_length.to_bytes(2, byteorder='big')
+            data_with_length = length_bytes + data_bytes
+            
+            encoded_bytes = self.error_corrector.encode(data_with_length)
+            binary_data = bytes_to_binary(encoded_bytes)
         
         bits_per_module = int(np.log2(self.gray_levels))
         
@@ -58,7 +88,8 @@ class Planar3DBarcode:
         if mid_row > 3 and mid_col > 3:
             barcode_grid[mid_row:mid_row+3, mid_col:mid_col+3] = alignment_pattern
         
-        format_info = self._encode_format_info('gray', self.gray_levels)
+        ec_level_idx = list(self.EC_LEVELS.keys()).index(self.ec_level) if self.ec_level in self.EC_LEVELS else 1
+        format_info = self._encode_format_info('gray', self.gray_levels, ec_level_idx, self.error_correction_enabled)
         barcode_grid[3, 0:2] = format_info[:2]
         barcode_grid[0:2, 3] = format_info[2:4]
         
@@ -93,6 +124,16 @@ class Planar3DBarcode:
                          val_bins: int = Config.HSV_VAL_BINS) -> np.ndarray:
         binary_data = text_to_binary(data)
         
+        if self.error_correction_enabled:
+            data_bytes = binary_to_bytes(binary_data)
+            data_length = len(data_bytes)
+            
+            length_bytes = data_length.to_bytes(2, byteorder='big')
+            data_with_length = length_bytes + data_bytes
+            
+            encoded_bytes = self.error_corrector.encode(data_with_length)
+            binary_data = bytes_to_binary(encoded_bytes)
+        
         bits_per_module = int(np.log2(hue_bins)) + int(np.log2(sat_bins)) + int(np.log2(val_bins))
         
         if grid_size is None:
@@ -113,7 +154,8 @@ class Planar3DBarcode:
         if mid_row > 3 and mid_col > 3:
             barcode_grid[mid_row:mid_row+3, mid_col:mid_col+3] = alignment_pattern
         
-        format_info = self._encode_color_format_info(hue_bins, sat_bins, val_bins)
+        ec_level_idx = list(self.EC_LEVELS.keys()).index(self.ec_level) if self.ec_level in self.EC_LEVELS else 1
+        format_info = self._encode_color_format_info(hue_bins, sat_bins, val_bins, ec_level_idx, self.error_correction_enabled)
         barcode_grid[3, 0] = [format_info[0], 255, 255]
         barcode_grid[3, 1] = [format_info[1], 255, 255]
         barcode_grid[0, 3] = [format_info[2], 255, 255]
@@ -133,24 +175,24 @@ class Planar3DBarcode:
                 h_val, s_val, v_val = 0, 0, 0
             else:
                 end = min(start + hue_bits, len(binary_data))
-                h_bits = binary_data[start:end]
-                if len(h_bits) < hue_bits:
-                    h_bits = h_bits + '0' * (hue_bits - len(h_bits))
-                h_val = int(h_bits, 2)
+                h_bits_val = binary_data[start:end]
+                if len(h_bits_val) < hue_bits:
+                    h_bits_val = h_bits_val + '0' * (hue_bits - len(h_bits_val))
+                h_val = int(h_bits_val, 2)
                 
                 start_s = end
                 end_s = min(start_s + sat_bits, len(binary_data))
-                s_bits = binary_data[start_s:end_s]
-                if len(s_bits) < sat_bits:
-                    s_bits = s_bits + '0' * (sat_bits - len(s_bits))
-                s_val = int(s_bits, 2)
+                s_bits_val = binary_data[start_s:end_s]
+                if len(s_bits_val) < sat_bits:
+                    s_bits_val = s_bits_val + '0' * (sat_bits - len(s_bits_val))
+                s_val = int(s_bits_val, 2)
                 
                 start_v = end_s
                 end_v = min(start_v + val_bits, len(binary_data))
-                v_bits = binary_data[start_v:end_v]
-                if len(v_bits) < val_bits:
-                    v_bits = v_bits + '0' * (val_bits - len(v_bits))
-                v_val = int(v_bits, 2)
+                v_bits_val = binary_data[start_v:end_v]
+                if len(v_bits_val) < val_bits:
+                    v_bits_val = v_bits_val + '0' * (val_bits - len(v_bits_val))
+                v_val = int(v_bits_val, 2)
             
             if hue_bins > 1:
                 h = int((h_val / (hue_bins - 1)) * 179)
@@ -219,18 +261,26 @@ class Planar3DBarcode:
         pattern[1, 1] = [30, 255, 255]
         return pattern
     
-    def _encode_format_info(self, mode: str, gray_levels: int) -> np.ndarray:
+    def _encode_format_info(self, mode: str, gray_levels: int, ec_level_idx: int = 1, ec_enabled: bool = True) -> np.ndarray:
         level_idx = int(np.log2(gray_levels)) - 1
-        format_value = min(level_idx * 32, 255)
-        format_bits = np.array([format_value, 255, format_value, 255], dtype=np.uint8)
+        
+        format_value = (level_idx << 4) | (ec_level_idx << 1) | (1 if ec_enabled else 0)
+        
+        checksum = (level_idx + ec_level_idx + (1 if ec_enabled else 0)) % 16
+        
+        format_bits = np.array([format_value, checksum * 10, format_value, checksum * 10], dtype=np.uint8)
         return format_bits
     
-    def _encode_color_format_info(self, hue_bins: int, sat_bins: int, val_bins: int) -> np.ndarray:
+    def _encode_color_format_info(self, hue_bins: int, sat_bins: int, val_bins: int, 
+                                    ec_level_idx: int = 1, ec_enabled: bool = True) -> np.ndarray:
         h_idx = int(np.log2(hue_bins)) - 1
         s_idx = int(np.log2(sat_bins)) - 1
         v_idx = int(np.log2(val_bins)) - 1
-        format_value = (h_idx << 4) | (s_idx << 2) | v_idx
-        checksum = (h_idx + s_idx + v_idx) % 16
+        
+        format_value = (h_idx << 5) | (s_idx << 3) | (v_idx << 1) | (1 if ec_enabled else 0)
+        
+        checksum = (h_idx + s_idx + v_idx + ec_level_idx + (1 if ec_enabled else 0)) % 16
+        
         return np.array([format_value, checksum * 10, format_value, checksum * 10], dtype=np.uint8)
     
     def _data_module_positions(self, rows: int, cols: int) -> List[Tuple[int, int]]:

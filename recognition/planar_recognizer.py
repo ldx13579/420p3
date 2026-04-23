@@ -7,15 +7,30 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import Config
 from utils import binary_to_text, extract_from_module_grid
 
+try:
+    from error_correction import ErrorCorrection, binary_to_bytes, bytes_to_binary
+    EC_AVAILABLE = True
+except ImportError:
+    EC_AVAILABLE = False
+
 
 class PlanarRecognizer:
+    EC_LEVELS = {
+        'L': 7,
+        'M': 10,
+        'Q': 13,
+        'H': 17
+    }
+    
     def __init__(self,
                  module_size: int = Config.MODULE_SIZE,
                  quiet_zone: int = Config.QUIET_ZONE,
-                 gray_levels: int = Config.GRAY_LEVELS):
+                 gray_levels: int = Config.GRAY_LEVELS,
+                 error_correction: bool = True):
         self.module_size = module_size
         self.quiet_zone = quiet_zone
         self.gray_levels = gray_levels
+        self.error_correction_enabled = error_correction and EC_AVAILABLE
         self.decoding_history: Dict[str, Any] = {}
     
     def recognize_gray_3d(self,
@@ -62,6 +77,11 @@ class PlanarRecognizer:
         detected_gray_levels = format_info.get('gray_levels', self.gray_levels)
         self.decoding_history['detected_gray_levels'] = detected_gray_levels
         
+        ec_enabled = format_info.get('error_correction_enabled', False)
+        ec_level = format_info.get('error_correction_level', 'M')
+        self.decoding_history['error_correction_enabled'] = ec_enabled
+        self.decoding_history['error_correction_level'] = ec_level
+        
         data_modules = self._extract_data_modules(grid, detected_gray_levels)
         self.decoding_history['data_modules'] = data_modules
         
@@ -71,6 +91,36 @@ class PlanarRecognizer:
         decoded_text = binary_to_text(binary_data)
         self.decoding_history['decoded_text'] = decoded_text
         
+        corrections_applied = 0
+        
+        if self.error_correction_enabled and ec_enabled and EC_AVAILABLE:
+            try:
+                ec = ErrorCorrection(ec_level=ec_level)
+                nsym = ec.nsym
+                
+                data_bytes = binary_to_bytes(binary_data)
+                
+                expected_length = len(data_bytes)
+                for i in range(len(data_bytes) - nsym, -1, -1):
+                    if i + nsym > len(data_bytes):
+                        continue
+                    
+                    candidate_bytes = data_bytes[:i + nsym]
+                    decoded_bytes, num_errors = ec.decode(candidate_bytes)
+                    
+                    if num_errors >= 0 and len(decoded_bytes) >= 2:
+                        data_length = int.from_bytes(decoded_bytes[:2], byteorder='big')
+                        
+                        if data_length > 0 and data_length <= len(decoded_bytes) - 2:
+                            actual_data = decoded_bytes[2:2 + data_length]
+                            decoded_text = actual_data.decode('utf-8', errors='ignore')
+                            corrections_applied = num_errors
+                            self.decoding_history['error_correction_applied'] = num_errors
+                            self.decoding_history['error_corrected_data'] = decoded_text
+                            break
+            except Exception as e:
+                self.decoding_history['error_correction_error'] = str(e)
+        
         return {
             'decoded_data': decoded_text,
             'binary_data': binary_data,
@@ -78,6 +128,9 @@ class PlanarRecognizer:
             'gray_levels': detected_gray_levels,
             'finder_patterns': finder_patterns,
             'grid': grid,
+            'error_correction_enabled': ec_enabled,
+            'error_correction_level': ec_level,
+            'corrections_applied': corrections_applied,
             'history': self.decoding_history
         }
     
@@ -134,6 +187,11 @@ class PlanarRecognizer:
         detected_sat_bins = format_info.get('sat_bins', sat_bins)
         detected_val_bins = format_info.get('val_bins', val_bins)
         
+        ec_enabled = format_info.get('error_correction_enabled', False)
+        ec_level = format_info.get('error_correction_level', 'M')
+        self.decoding_history['error_correction_enabled'] = ec_enabled
+        self.decoding_history['error_correction_level'] = ec_level
+        
         data_modules = self._extract_color_data_modules(
             combined_grid, detected_hue_bins, detected_sat_bins, detected_val_bins
         )
@@ -147,6 +205,35 @@ class PlanarRecognizer:
         decoded_text = binary_to_text(binary_data)
         self.decoding_history['decoded_text'] = decoded_text
         
+        corrections_applied = 0
+        
+        if self.error_correction_enabled and ec_enabled and EC_AVAILABLE:
+            try:
+                ec = ErrorCorrection(ec_level=ec_level)
+                nsym = ec.nsym
+                
+                data_bytes = binary_to_bytes(binary_data)
+                
+                for i in range(len(data_bytes) - nsym, -1, -1):
+                    if i + nsym > len(data_bytes):
+                        continue
+                    
+                    candidate_bytes = data_bytes[:i + nsym]
+                    decoded_bytes, num_errors = ec.decode(candidate_bytes)
+                    
+                    if num_errors >= 0 and len(decoded_bytes) >= 2:
+                        data_length = int.from_bytes(decoded_bytes[:2], byteorder='big')
+                        
+                        if data_length > 0 and data_length <= len(decoded_bytes) - 2:
+                            actual_data = decoded_bytes[2:2 + data_length]
+                            decoded_text = actual_data.decode('utf-8', errors='ignore')
+                            corrections_applied = num_errors
+                            self.decoding_history['error_correction_applied'] = num_errors
+                            self.decoding_history['error_corrected_data'] = decoded_text
+                            break
+            except Exception as e:
+                self.decoding_history['error_correction_error'] = str(e)
+        
         return {
             'decoded_data': decoded_text,
             'binary_data': binary_data,
@@ -156,6 +243,9 @@ class PlanarRecognizer:
             'val_bins': detected_val_bins,
             'finder_patterns': color_finder_patterns,
             'grid': combined_grid,
+            'error_correction_enabled': ec_enabled,
+            'error_correction_level': ec_level,
+            'corrections_applied': corrections_applied,
             'history': self.decoding_history
         }
     
@@ -405,16 +495,29 @@ class PlanarRecognizer:
         
         format_info = {
             'gray_levels': self.gray_levels,
-            'mode': 'gray'
+            'mode': 'gray',
+            'error_correction_enabled': False,
+            'error_correction_level': 'M'
         }
         
         if h > 3 and w > 3:
             format_region = grid[3, 0:2]
             if len(format_region) >= 1:
-                level_idx = format_region[0] // 32
+                format_value = int(format_region[0])
+                
+                level_idx = (format_value >> 4) & 0x3
+                ec_level_idx = (format_value >> 1) & 0x7
+                ec_enabled = (format_value & 0x1) == 1
+                
                 possible_levels = 2 ** (level_idx + 1)
                 if possible_levels in [4, 8, 16, 32, 64]:
                     format_info['gray_levels'] = possible_levels
+                
+                format_info['error_correction_enabled'] = ec_enabled
+                
+                ec_levels_list = list(self.EC_LEVELS.keys())
+                if 0 <= ec_level_idx < len(ec_levels_list):
+                    format_info['error_correction_level'] = ec_levels_list[ec_level_idx]
         
         return format_info
     
@@ -423,7 +526,9 @@ class PlanarRecognizer:
             'hue_bins': Config.HSV_HUE_BINS,
             'sat_bins': Config.HSV_SAT_BINS,
             'val_bins': Config.HSV_VAL_BINS,
-            'mode': 'color'
+            'mode': 'color',
+            'error_correction_enabled': False,
+            'error_correction_level': 'M'
         }
         
         h, w = grid.shape[:2]
@@ -434,13 +539,17 @@ class PlanarRecognizer:
             
             format_value = format_h1 if format_h1 == format_h2 else format_h1
             
-            h_idx = (format_value >> 4) & 0x3
-            s_idx = (format_value >> 2) & 0x3
-            v_idx = format_value & 0x3
+            h_idx = (format_value >> 5) & 0x3
+            s_idx = (format_value >> 3) & 0x3
+            v_idx = (format_value >> 1) & 0x3
+            ec_enabled = (format_value & 0x1) == 1
             
             format_info['hue_bins'] = 2 ** (h_idx + 1)
             format_info['sat_bins'] = 2 ** (s_idx + 1)
             format_info['val_bins'] = 2 ** (v_idx + 1)
+            format_info['error_correction_enabled'] = ec_enabled
+            
+            checksum = (h_idx + s_idx + v_idx) % 16
         
         return format_info
     
