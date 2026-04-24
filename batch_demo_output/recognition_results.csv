@@ -1,0 +1,16 @@
+﻿index,file_name,file_path,success,error,barcode_type,decoded_data,module_size,confidence,corrections_applied,preprocessing_steps,processed_at
+0,test_color_0000.png,D:\桌面\420p3\420p3\batch_demo_output\test_color_0000.png,是,,planar,第一个测试条码-中文内容,10,1.0,0,,2026-04-23T21:58:30.352671
+1,test_color_0001.png,D:\桌面\420p3\420p3\batch_demo_output\test_color_0001.png,是,,planar,Second barcode with English text,10,1.0,0,,2026-04-23T21:58:30.355875
+2,test_color_0002.png,D:\桌面\420p3\420p3\batch_demo_output\test_color_0002.png,是,,planar,第三组数据-包含数字12345,10,1.0,0,,2026-04-23T21:58:30.358539
+3,test_color_0003.png,D:\桌面\420p3\420p3\batch_demo_output\test_color_0003.png,是,,planar,Fourth test message with special chars !@#$%,10,1.0,0,,2026-04-23T21:58:30.361664
+4,test_color_0004.png,D:\桌面\420p3\420p3\batch_demo_output\test_color_0004.png,是,,planar,最后一个条码-测试完成,10,1.0,0,,2026-04-23T21:58:30.364058
+5,test_gray_0000.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0000.png,是,,planar,第一个测试条码-中文内容,10,1.0,0,,2026-04-23T21:58:30.372645
+6,test_gray_0001.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0001.png,是,,planar,Second barcode with English text,10,1.0,0,,2026-04-23T21:58:30.378118
+7,test_gray_0002.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0002.png,是,,planar,第三组数据-包含数字12345,10,1.0,0,,2026-04-23T21:58:30.384340
+8,test_gray_0003.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0003.png,是,,planar,Fourth test message with special chars !@#$%,10,1.0,0,,2026-04-23T21:58:30.390779
+9,test_gray_0004.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0004.png,是,,planar,最后一个条码-测试完成,10,1.0,0,,2026-04-23T21:58:30.395933
+10,test_gray_0005.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0005.png,是,,planar,Test barcode 6,10,1.0,0,,2026-04-23T21:58:30.400077
+11,test_gray_0006.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0006.png,是,,planar,测试条码7-中文字符,10,1.0,0,,2026-04-23T21:58:30.405104
+12,test_gray_0007.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0007.png,是,,planar,Barcode 8 - mixed content,10,1.0,0,,2026-04-23T21:58:30.409503
+13,test_gray_0008.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0008.png,是,,planar,第九个测试条码,10,1.0,0,,2026-04-23T21:58:30.414080
+14,test_gray_0009.png,D:\桌面\420p3\420p3\batch_demo_output\test_gray_0009.png,是,,planar,Final barcode: 10th test,10,1.0,0,,2026-04-23T21:58:30.418680
